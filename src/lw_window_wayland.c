@@ -854,6 +854,9 @@ bool lw_window_open(int32_t *w, int32_t *h)
     /* Large blocks go back to the system when they are freed. */
     mallopt(M_MMAP_THRESHOLD, 128 * 1024);
 
+    /* The compositor serves $XDG_RUNTIME_DIR/wayland-0 for webOS apps. On WSL2,
+     * WAYLAND_DISPLAY of the environment points at WSLg's own compositor instead. */
+    setenv("WAYLAND_DISPLAY", "wayland-0", 1);
     wl = wl_display_connect(NULL);
     if (!wl) {
         perror("lvgl-webos: wl_display_connect");
