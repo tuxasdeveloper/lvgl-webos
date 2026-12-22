@@ -25,6 +25,11 @@ if(TARGET lvgl)
 else()
     pkg_check_modules(LVGL REQUIRED IMPORTED_TARGET lvgl)
     set(LVGL_LIB PkgConfig::LVGL)
+    # LVGL 9.6 puts its headers in lvgl/ of the include directory it names;
+    # <lvgl.h> is found there, as with 9.4.
+    foreach(dir ${LVGL_INCLUDE_DIRS})
+        target_include_directories(lvgl-webos PUBLIC ${dir}/lvgl)
+    endforeach()
     set(LVGL_CFLAGS -DLV_CONF_INCLUDE_SIMPLE)
     target_compile_definitions(lvgl-webos PUBLIC LV_CONF_INCLUDE_SIMPLE)
 endif()
@@ -32,7 +37,7 @@ target_link_libraries(lvgl-webos PUBLIC ${LVGL_LIB})
 
 if(LW_WEBOS)
     pkg_check_modules(WEBOS REQUIRED IMPORTED_TARGET luna-service2 pbnjson_c
-        wayland-client xkbcommon)
+        wayland-client wayland-egl xkbcommon)
     find_program(WAYLAND_SCANNER wayland-scanner REQUIRED)
     foreach(xml ${WEBOS_SHELL_PROTOCOL_XML} ${XDG_SHELL_PROTOCOL_XML})
         get_filename_component(name ${xml} NAME_WE)

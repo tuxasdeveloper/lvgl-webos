@@ -10,6 +10,31 @@
 extern "C" {
 #endif
 
+/* The setters of single flags came with LVGL 9.6. With an older LVGL, such as
+ * one a desktop build is made with, the ones used here are made of the flag
+ * calls that 9.6 deprecates. */
+#if LVGL_VERSION_MAJOR == 9 && LVGL_VERSION_MINOR < 6
+#define LW_FLAG_SETTER(name, flag)                                         \
+    static inline void lv_obj_set_##name(lv_obj_t *obj, bool en)          \
+    {                                                                      \
+        if (en)                                                            \
+            lv_obj_add_flag(obj, flag);                                    \
+        else                                                               \
+            lv_obj_remove_flag(obj, flag);                                 \
+    }
+LW_FLAG_SETTER(hidden, LV_OBJ_FLAG_HIDDEN)
+LW_FLAG_SETTER(clickable, LV_OBJ_FLAG_CLICKABLE)
+LW_FLAG_SETTER(scrollable, LV_OBJ_FLAG_SCROLLABLE)
+LW_FLAG_SETTER(scroll_chain, LV_OBJ_FLAG_SCROLL_CHAIN)
+LW_FLAG_SETTER(overflow_visible, LV_OBJ_FLAG_OVERFLOW_VISIBLE)
+LW_FLAG_SETTER(ignore_layout, LV_OBJ_FLAG_IGNORE_LAYOUT)
+#undef LW_FLAG_SETTER
+static inline bool lv_obj_is_hidden(const lv_obj_t *obj)
+{
+    return lv_obj_has_flag(obj, LV_OBJ_FLAG_HIDDEN);
+}
+#endif
+
 typedef struct {
     const char *id;          /* used when SAM did not set APP_ID */
     const char *title;

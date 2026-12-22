@@ -109,13 +109,20 @@ not list an app whose `appinfo.json` has no icon.
 ## Wayland
 
 LVGL has a Wayland driver of its own. This library does not use it (as of LVGL
-9.4) because it cannot set the webOS properties and keeps its screen buffers.
+9.6) because it cannot set the webOS properties. LVGL is still built with that
+driver, since only then does it build its EGL context code.
 
 * The surface gets the `xdg_shell` role, or `wl_shell` where that is missing, and
   a `wl_webos_shell` surface with the properties `appId`, `_WEBOS_WINDOW_TYPE`,
   `title` and `displayAffinity`. They are set before the first frame: until then
   the compositor would take the window for a card without an app.
-* Frames go to the compositor through `wl_shm`. Neither SDL nor OpenGL is used.
+* Frames are drawn with OpenGL ES when LVGL has its OpenGL ES renderer and EGL
+  works on the window: LVGL draws into a texture, which each frame puts on the
+  window's EGL surface. LVGL opens `libEGL` and `libGLESv2` at run time.
+* Otherwise, or with `LW_RENDERER=software` in the environment, LVGL draws in
+  software into a buffer of a few lines, and frames go to the compositor through
+  `wl_shm`. The app's log says which: `lvgl-webos: drawing with OpenGL ES` or
+  `... software`.
 * The mouse pointer is an empty surface with the hotspot 255, 255, for which the
   compositor draws its own arrow. A cursor surface with a picture could be taken
   for a window.
@@ -123,8 +130,12 @@ LVGL has a Wayland driver of its own. This library does not use it (as of LVGL
 
 ## Saving memory
 
-* While nothing changes, the app keeps one screen-sized buffer, and only
-  because the compositor still holds it. Anything that redraws all the time, such
+* OpenGL ES costs memory: the home screen's Pss was 35 MB with it against 7 MB
+  in software (QEMU, with virgl), for the GL driver, the texture and the EGL
+  surface's buffers. `LW_RENDERER=software` saves that for an app that does not
+  need the speed.
+* In software, while nothing changes, the app keeps one screen-sized buffer, and
+  only because the compositor still holds it. Anything that redraws all the time, such
   as a blinking cursor or an endless animation, keeps a second one.
 * A PNG is unpacked into memory to be drawn. That is fine for icons; for a
   picture the size of the screen use LVGL's uncompressed `.bin` format, which it

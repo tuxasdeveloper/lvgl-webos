@@ -18,7 +18,8 @@ lv_obj_t *lw_ui_box(lv_obj_t *parent)
     lv_obj_t *box = lv_obj_create(parent);
     lv_obj_remove_style_all(box);
     /* Presses pass through a box unless the caller makes it clickable. */
-    lv_obj_remove_flag(box, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(box, false);
+    lv_obj_set_clickable(box, false);
     return box;
 }
 
@@ -58,8 +59,8 @@ lv_obj_t *lw_ui_app_icon(lv_obj_t *parent, const lw_app_info_t *app,
 
     lv_obj_t *item = lw_ui_box(parent);
     lv_obj_set_size(item, width, height);
-    lv_obj_add_flag(item, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_flag(item, LV_OBJ_FLAG_SCROLL_CHAIN);
+    lv_obj_set_clickable(item, true);
+    lv_obj_set_scroll_chain(item, true);
     lv_obj_set_style_translate_y(item, -lw_px(4), LV_STATE_PRESSED);
     lv_obj_set_style_opa(item, LV_OPA_70, LV_STATE_PRESSED);
     char *id = g_strdup(app->id);
@@ -81,7 +82,7 @@ lv_obj_t *lw_ui_app_icon(lv_obj_t *parent, const lw_app_info_t *app,
         lv_obj_add_event_cb(image, free_on_delete, LV_EVENT_DELETE, source);
     } else {
         lv_obj_t *tile = lw_ui_box(item);
-        lv_obj_remove_flag(tile, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_clickable(tile, false);
         lv_obj_set_size(tile, size, size);
         lv_obj_align(tile, LV_ALIGN_TOP_MID, 0, top);
         lv_obj_set_style_bg_opa(tile, LV_OPA_COVER, 0);
@@ -211,7 +212,7 @@ lv_obj_t *lw_ui_pager_add_page(lw_ui_pager_t *pager)
     lv_obj_t *dot = lw_ui_box(pager->dots);
     lv_obj_set_size(dot, lw_px(48), lw_px(8));
     lv_obj_set_ext_click_area(dot, lw_px(10));
-    lv_obj_add_flag(dot, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(dot, true);
     lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_bg_color(dot, lv_color_white(), 0);
     lv_obj_add_event_cb(dot, on_dot, LV_EVENT_CLICKED, pager);
@@ -234,7 +235,7 @@ lv_obj_t *lw_ui_app_icon_badge(lv_obj_t *icon, bool remove)
     /* Sizes and place as measured in the UI guide. */
     int32_t size = lw_px(21);
     int32_t length = lw_px(13), thickness = LV_MAX(lw_px(2), 1);
-    lv_obj_add_flag(icon, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+    lv_obj_set_overflow_visible(icon, true);
     /* The picture is the first child of the icon, and fills its width. */
     lv_obj_t *picture = lv_obj_get_child(icon, 0);
     lv_obj_update_layout(icon);
@@ -245,7 +246,7 @@ lv_obj_t *lw_ui_app_icon_badge(lv_obj_t *icon, bool remove)
     lv_obj_set_style_bg_color(badge, lv_color_hex(0xa0a0a0), 0);
     lv_obj_set_style_bg_opa(badge, LV_OPA_COVER, 0);
     lv_obj_set_ext_click_area(badge, lw_px(12));
-    lv_obj_add_flag(badge, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(badge, true);
     /* Over the corner of the picture. */
     lv_obj_align_to(badge, picture, LV_ALIGN_TOP_RIGHT, lw_px(7), -lw_px(7));
 
@@ -268,7 +269,7 @@ void lw_ui_popup_close(void)
     if (!popup)
         return;
     /* Deferred, so that this may be called from an event of the popup. */
-    lv_obj_add_flag(popup, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(popup, true);
     lv_obj_delete_async(popup);
     popup = NULL;
 }
@@ -284,7 +285,7 @@ static void popup_place(void *unused);
 static void draw_arrow(lv_event_t *e)
 {
     lv_obj_t *arrow = lv_event_get_current_target_obj(e);
-    bool down = lv_obj_has_flag(arrow, LV_OBJ_FLAG_USER_1);
+    bool down = lv_event_get_user_data(e) != NULL;
     lv_area_t a;
     lv_obj_get_coords(arrow, &a);
 
@@ -308,13 +309,13 @@ lv_obj_t *lw_ui_popup(lv_obj_t *anchor, const char *title, bool close_button)
     /* A clear sheet over everything catches the clicks outside the panel. */
     popup = lw_ui_box(lv_layer_top());
     lv_obj_set_size(popup, lw_app_width(), lw_app_height());
-    lv_obj_add_flag(popup, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(popup, true);
     lv_obj_add_event_cb(popup, on_popup_dismiss, LV_EVENT_CLICKED, NULL);
     lv_obj_add_event_cb(popup, on_popup_deleted, LV_EVENT_DELETE, NULL);
 
     lv_obj_t *panel = lw_ui_box(popup);
     lv_obj_set_size(panel, lw_px(close_button ? 330 : 272), LV_SIZE_CONTENT);
-    lv_obj_add_flag(panel, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(panel, true);
     lv_obj_set_style_bg_color(panel, lv_color_hex(PANEL), 0);
     lv_obj_set_style_bg_opa(panel, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(panel, lw_px(8), 0);
@@ -333,7 +334,8 @@ lv_obj_t *lw_ui_popup(lv_obj_t *anchor, const char *title, bool close_button)
     if (close_button) {
         lv_obj_t *close = lv_label_create(panel);
         lv_label_set_text(close, LV_SYMBOL_CLOSE);
-        lv_obj_add_flag(close, LV_OBJ_FLAG_IGNORE_LAYOUT | LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_ignore_layout(close, true);
+        lv_obj_set_clickable(close, true);
         lv_obj_set_ext_click_area(close, lw_px(12));
         lv_obj_align(close, LV_ALIGN_TOP_RIGHT, lw_px(10), -lw_px(8));
         lv_obj_add_event_cb(close, on_popup_dismiss, LV_EVENT_CLICKED, NULL);
@@ -387,9 +389,8 @@ static void popup_place(void *unused)
     lv_obj_set_size(arrow, arrow_w, arrow_h);
     lv_obj_set_pos(arrow, LV_CLAMP(x + margin, middle - arrow_w / 2, x + width - margin - arrow_w),
                    above ? y + height : y - arrow_h);
-    if (above)
-        lv_obj_add_flag(arrow, LV_OBJ_FLAG_USER_1);
-    lv_obj_add_event_cb(arrow, draw_arrow, LV_EVENT_DRAW_MAIN, NULL);
+    /* The arrow points down when the panel is above its anchor. */
+    lv_obj_add_event_cb(arrow, draw_arrow, LV_EVENT_DRAW_MAIN, above ? arrow : NULL);
 }
 
 static lv_obj_t *option_row(lv_obj_t *parent)
@@ -426,7 +427,7 @@ lv_obj_t *lw_ui_item(lv_obj_t *parent, const char *text, bool selected,
                      lv_event_cb_t cb, void *user)
 {
     lv_obj_t *row = option_row(parent);
-    lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(row, true);
     if (!selected)
         lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
     lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_STATE_PRESSED);
@@ -448,7 +449,7 @@ lv_obj_t *lw_ui_radio(lv_obj_t *group, const char *text, bool selected,
     lv_obj_t *choice = lw_ui_box(group);
     lv_obj_set_height(choice, lv_pct(100));
     lv_obj_set_flex_grow(choice, 1);
-    lv_obj_add_flag(choice, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(choice, true);
     lv_obj_set_style_pad_column(choice, lw_px(12), 0);
     lv_obj_set_flex_flow(choice, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(choice, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -493,9 +494,9 @@ static void on_confirm(lv_event_t *e)
     lv_obj_t *sheet = lv_event_get_user_data(e);
     lv_obj_t *button = lv_event_get_current_target_obj(e);
     confirm_t *confirm = lv_obj_get_user_data(sheet);
-    lv_obj_add_flag(sheet, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(sheet, true);
     lv_obj_delete_async(sheet);
-    if (lv_obj_has_flag(button, LV_OBJ_FLAG_USER_1) && confirm->on_yes)
+    if (lv_obj_get_user_data(button) && confirm->on_yes)
         confirm->on_yes(confirm->user);
 }
 
@@ -509,7 +510,7 @@ static lv_obj_t *dialog_button(lv_obj_t *parent, const char *text, lv_obj_t *she
     lv_obj_t *button = lw_ui_box(parent);
     lv_obj_set_height(button, lw_px(44));
     lv_obj_set_flex_grow(button, 1);
-    lv_obj_add_flag(button, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(button, true);
     lv_obj_set_style_radius(button, lw_px(4), 0);
     lv_obj_set_style_bg_color(button, lv_color_hex(ROW), 0);
     lv_obj_set_style_bg_opa(button, LV_OPA_COVER, 0);
@@ -532,7 +533,7 @@ void lw_ui_confirm(const char *title, const char *message,
     /* The screen is dimmed, and takes no presses meanwhile. */
     lv_obj_t *sheet = lw_ui_box(lv_layer_top());
     lv_obj_set_size(sheet, lw_app_width(), lw_app_height());
-    lv_obj_add_flag(sheet, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(sheet, true);
     lv_obj_set_style_bg_color(sheet, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(sheet, LV_OPA_30, 0);
     lv_obj_set_user_data(sheet, confirm);
@@ -570,5 +571,7 @@ void lw_ui_confirm(const char *title, const char *message,
     lv_obj_set_style_pad_column(buttons, lw_px(21), 0);
     lv_obj_set_flex_flow(buttons, LV_FLEX_FLOW_ROW);
     dialog_button(buttons, "No", sheet);
-    lv_obj_add_flag(dialog_button(buttons, "Yes", sheet), LV_OBJ_FLAG_USER_1);
+    /* on_confirm tells the Yes button by its user data. */
+    lv_obj_t *yes = dialog_button(buttons, "Yes", sheet);
+    lv_obj_set_user_data(yes, yes);
 }

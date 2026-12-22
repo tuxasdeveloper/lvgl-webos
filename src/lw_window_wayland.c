@@ -1,12 +1,15 @@
 /* SPDX-License-Identifier: Apache-2.0
  *
- * The window on webOS, straight on Wayland. LVGL draws in software into a buffer
- * of a few lines, which is copied to a wl_shm buffer that the compositor takes.
- * OpenGL would only add a driver and three more copies of the screen to each
- * app.
+ * The window on webOS, straight on Wayland. It is drawn in one of two ways:
  *
- * Between frames there is at most one screen-sized buffer. Another exists only
- * while the compositor is still reading the last one and something changes.
+ * - OpenGL ES, when LVGL is built with its OpenGL ES renderer and EGL works:
+ *   LVGL draws into a texture on an EGL context of the window, and each frame
+ *   puts the texture on the window's EGL surface.
+ * - Software, otherwise, or with LW_RENDERER=software: LVGL draws into a buffer
+ *   of a few lines, which is copied to a wl_shm buffer that the compositor
+ *   takes. Between frames there is at most one screen-sized buffer. Another
+ *   exists only while the compositor is still reading the last one and
+ *   something changes.
  *
  * luna-surfacemanager identifies a window by the properties of its
  * wl_webos_shell surface. They are set before the first frame: until then it
@@ -27,6 +30,19 @@
 #include <xkbcommon/xkbcommon.h>
 #include "webos-shell-client-protocol.h"
 #include "xdg-shell-client-protocol.h"
+
+/* The OpenGL ES path needs LVGL's renderer and its EGL context code, which are
+ * private API. */
+#if LV_USE_DRAW_OPENGLES && LV_USE_EGL
+#define LW_GL 1
+#include <wayland-egl.h>
+#include <lvgl_private/core/lv_global.h>
+#include <lvgl_private/draw/lv_draw_private.h>
+#include <lvgl_private/drivers/opengles/lv_opengles_egl_private.h>
+#include <lvgl_private/drivers/opengles/lv_opengles_texture_private.h>
+#else
+#define LW_GL 0
+#endif
 
 #define BUFFERS 3
 #define IDLE_MS 500
@@ -224,6 +240,118 @@ static void on_refresh_start(lv_event_t *e)
     (void)e;
     if (!front && !hidden)
         lv_obj_invalidate(lv_display_get_screen_active(display));
+}
+
+static void shm_start(lv_display_t *created)
+{
+    lv_display_set_color_format(created, LV_COLOR_FORMAT_XRGB8888);
+    uint32_t size = stride * LV_MAX(height / 20, 1);
+    lv_display_set_buffers(created, malloc(size), NULL, size, LV_DISPLAY_RENDER_MODE_PARTIAL);
+    lv_display_set_flush_cb(created, flush);
+    lv_display_add_event_cb(created, on_refresh_start, LV_EVENT_REFR_START, NULL);
+    idle_timer = lv_timer_create(on_idle, IDLE_MS, NULL);
+    lv_timer_pause(idle_timer);
+}
+
+/* ---- OpenGL ES ---- */
+
+#if LW_GL
+static struct wl_egl_window *egl_window;
+static lv_opengles_egl_t *egl;
+static lv_opengles_texture_t texture;
+
+static void *egl_create_window(void *data, const lv_egl_native_window_properties_t *props)
+{
+    (void)data; (void)props;
+    egl_window = wl_egl_window_create(surface, width, height);
+    return egl_window;
+}
+static void egl_destroy_window(void *data, void *native_window)
+{
+    (void)data; (void)native_window;
+    if (egl_window)
+        wl_egl_window_destroy(egl_window);
+    egl_window = NULL;
+}
+static size_t egl_select_config(void *data, const lv_egl_config_t *configs, size_t count)
+{
+    return lv_opengles_egl_display_select_config(data, configs, count);
+}
+/* eglSwapBuffers has committed the frame. */
+static void egl_flip(void *data, bool vsync)
+{
+    (void)data; (void)vsync;
+}
+
+/* The draw unit has drawn into the display's texture. The swap interval is 0,
+ * so a swap does not wait for the compositor: a window it does not show, such
+ * as a minimized card, keeps its main loop running. LVGL's refresh period
+ * paces the frames. */
+static void egl_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *pixels)
+{
+    (void)area; (void)pixels;
+    /* A swap now would map the window again. */
+    if (lv_display_flush_is_last(disp) && !hidden) {
+        lv_opengles_texture_render_display(&texture, disp);
+        lv_opengles_egl_update(egl);
+    }
+    lv_display_flush_ready(disp);
+}
+
+static int32_t idle_dispatch(lv_draw_unit_t *unit, lv_layer_t *layer)
+{
+    (void)unit; (void)layer;
+    return LV_DRAW_UNIT_IDLE;
+}
+
+/* lv_init() has created the OpenGL ES draw unit, and it takes every task. With
+ * no context its GL calls would fail, so the software unit takes them all. */
+static void disable_gl_draw_unit(void)
+{
+    for (lv_draw_unit_t *unit = LV_GLOBAL_DEFAULT()->draw_info.unit_head; unit; unit = unit->next)
+        if (unit->name && !strcmp(unit->name, "OPENGLES")) {
+            unit->evaluate_cb = NULL;
+            unit->dispatch_cb = idle_dispatch;
+        }
+}
+
+static bool egl_start(lv_display_t *created)
+{
+    lv_opengles_egl_set_display_color_format(created);
+    const lv_egl_interface_t interface = {
+        .select_config = egl_select_config,
+        .driver_data = created,
+        .native_display = wl,
+        .create_window_cb = egl_create_window,
+        .destroy_window_cb = egl_destroy_window,
+        .flip_cb = egl_flip,
+        .egl_platform = EGL_PLATFORM_WAYLAND_KHR,
+    };
+    egl = lv_opengles_egl_context_create(&interface);
+    if (!egl)
+        return false;
+    texture.is_texture_owner = true;
+    if (lv_opengles_texture_reshape(&texture, created, width, height) != LV_RESULT_OK) {
+        lv_opengles_egl_context_destroy(egl);
+        egl = NULL;
+        return false;
+    }
+    lv_display_set_flush_cb(created, egl_flush);
+    return true;
+}
+#endif
+
+/* OpenGL ES if it can, software if not. */
+static const char *start_rendering(lv_display_t *created)
+{
+#if LW_GL
+    const char *wanted = getenv("LW_RENDERER");
+    if (!(wanted && !strcmp(wanted, "software")) && egl_start(created))
+        return "OpenGL ES";
+    disable_gl_draw_unit();
+#endif
+    shm_start(created);
+    return "software";
 }
 
 /* ---- input ---- */
@@ -693,13 +821,6 @@ lv_display_t *lw_window_create(const lw_app_config_t *config, const char *app_id
     stride = w * 4;
 
     lv_display_t *created = lv_display_create(w, h);
-    lv_display_set_color_format(created, LV_COLOR_FORMAT_XRGB8888);
-    uint32_t size = stride * LV_MAX(h / 20, 1);
-    lv_display_set_buffers(created, malloc(size), NULL, size, LV_DISPLAY_RENDER_MODE_PARTIAL);
-    lv_display_set_flush_cb(created, flush);
-    lv_display_add_event_cb(created, on_refresh_start, LV_EVENT_REFR_START, NULL);
-    idle_timer = lv_timer_create(on_idle, IDLE_MS, NULL);
-    lv_timer_pause(idle_timer);
     display = created;
 
     pointer = add_input(LV_INDEV_TYPE_POINTER, read_pointer);
@@ -743,6 +864,9 @@ lv_display_t *lw_window_create(const lw_app_config_t *config, const char *app_id
     while (!configured)
         if (wl_display_roundtrip(wl) < 0)
             return NULL;
+
+    /* The surface has its role and properties; EGL can take it now. */
+    fprintf(stderr, "lvgl-webos: drawing with %s\n", start_rendering(created));
     return display;
 }
 
