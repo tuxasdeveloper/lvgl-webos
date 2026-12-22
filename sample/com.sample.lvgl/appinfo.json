@@ -1,0 +1,10 @@
+{
+    "id": "com.sample.lvgl",
+    "version": "0.0.1",
+    "vendor": "My Company",
+    "type": "native",
+    "main": "lvgl_sample",
+    "title": "LVGL Sample",
+    "icon": "icon.png",
+    "nativeLifeCycleInterfaceVersion": 2
+}

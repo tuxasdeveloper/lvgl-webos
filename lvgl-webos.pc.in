@@ -1,0 +1,9 @@
+libdir=@CMAKE_INSTALL_FULL_LIBDIR@
+includedir=@CMAKE_INSTALL_FULL_INCLUDEDIR@
+
+Name: lvgl-webos
+Description: LVGL application support for webOS
+Version: @PROJECT_VERSION@
+Requires: lvgl glib-2.0
+Cflags: -I${includedir} -DLV_CONF_INCLUDE_SIMPLE
+Libs: -L${libdir} -llvgl-webos
