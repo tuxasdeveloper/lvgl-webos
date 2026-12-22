@@ -110,6 +110,11 @@ void lw_app_run(void)
 
 void lw_app_window_closed(void)
 {
+    lw_app_hide();
+}
+
+void lw_app_hide(void)
+{
     if (app_config.keep_alive)
         lw_window_hide();
     else

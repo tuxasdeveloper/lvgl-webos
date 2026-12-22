@@ -30,6 +30,13 @@ void lw_provider_start(void)
 
 void lw_apps_launch(const char *id) { fprintf(stderr, "launch %s\n", id); }
 
+void lw_apps_launch_then(const char *id, void (*launched)(void *user), void *user)
+{
+    lw_apps_launch(id);
+    if (launched)
+        launched(user);
+}
+
 void lw_apps_remove(const char *id)
 {
     fprintf(stderr, "remove %s\n", id);

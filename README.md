@@ -9,7 +9,7 @@ is built on it.
 |---|---|
 | `lw_app.h` | Full-screen window with the webOS app ID, relaunch and close from the application manager, main loop, sizes that scale with the screen |
 | `lw_luna.h` | Luna calls and subscriptions |
-| `lw_apps.h` | The launch points with their running state; launch and remove |
+| `lw_apps.h` | The launch points with their running state; launch (optionally with a callback once the app is up) and remove |
 | `lw_ui.h` | App icon with badge, swipeable pages with indicators, popup with switches and radio buttons, dialog, in the colours of the webOS UI guide |
 | `lw_store.h` | The app's settings, in its db8 kind `<app id>:1` (needs `database.operation`) |
 
@@ -103,6 +103,7 @@ not list an app whose `appinfo.json` has no icon.
 | The app is launched again | Shows the window if it was hidden, raises it and calls `on_relaunch` |
 | The compositor closes the window, as it does to the home screen when another app comes up | With `keep_alive`: hides the window and keeps running, as WebAppMgr does for a keepAlive web app. Without it: leaves `lw_app_run()` |
 | `close` from the application manager, or `SIGTERM` | Leaves `lw_app_run()`, so that `main()` returns |
+| The app calls `lw_app_hide()` | What `window.close()` does in a web app: hides the window with `keep_alive`, quits without it |
 | Nothing happens | Sleeps until the next LVGL timer or event |
 
 ## Wayland

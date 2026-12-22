@@ -128,23 +128,55 @@ void lw_provider_start(void)
     lw_luna_call(SAM "getAppLifeStatus", "{\"subscribe\":true}", on_life_status, NULL);
 }
 
-static void call_with_id(const char *uri, const char *id, const char *extra)
+static bool call_with_id(const char *uri, const char *id, const char *extra,
+                         lw_luna_cb_t cb, void *user)
 {
     g_autofree char *escaped = g_strescape(id, NULL);
     g_autofree char *payload = g_strdup_printf("{\"id\":\"%s\"%s}", escaped, extra);
-    lw_luna_call(uri, payload, NULL, NULL);
+    return lw_luna_call(uri, payload, cb, user);
 }
 
-void lw_apps_launch(const char *id)
+typedef struct {
+    void (*launched)(void *user);
+    void *user;
+} launch_t;
+
+static void on_launch_reply(const char *json, void *data)
+{
+    launch_t *launch = data;
+    jvalue_ref reply = parse(json);
+    jvalue_ref ok = member(reply, "returnValue");
+    bool success = false;
+    if (ok && jis_boolean(ok))
+        jboolean_get(ok, &success);
+    j_release(&reply);
+    if (success)
+        launch->launched(launch->user);
+    g_free(launch);
+}
+
+void lw_apps_launch_then(const char *id, void (*launched)(void *user), void *user)
 {
     const char *display = getenv("DISPLAY_ID");
     char extra[64];
     snprintf(extra, sizeof(extra), ",\"params\":{\"displayAffinity\":%d}",
              display ? atoi(display) : 0);
-    call_with_id(SAM "launch", id, extra);
+    launch_t *launch = NULL;
+    if (launched) {
+        launch = g_new(launch_t, 1);
+        *launch = (launch_t){ launched, user };
+    }
+    if (!call_with_id(SAM "launch", id, extra, launch ? on_launch_reply : NULL, launch))
+        g_free(launch);
+}
+
+void lw_apps_launch(const char *id)
+{
+    lw_apps_launch_then(id, NULL, NULL);
 }
 
 void lw_apps_remove(const char *id)
 {
-    call_with_id("luna://com.webos.appInstallService/remove", id, ",\"subscribe\":false");
+    call_with_id("luna://com.webos.appInstallService/remove", id, ",\"subscribe\":false",
+                 NULL, NULL);
 }

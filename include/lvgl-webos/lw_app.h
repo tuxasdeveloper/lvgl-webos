@@ -31,6 +31,9 @@ bool lw_app_init(const lw_app_config_t *config);
 /* Runs LVGL and the GLib default main context until lw_app_quit(). */
 void lw_app_run(void);
 void lw_app_quit(void);
+/* What window.close() does in a web app: with keep_alive the window is
+ * hidden until the app is relaunched, otherwise the app quits. */
+void lw_app_hide(void);
 /* Brings the window to the front, or sends it behind the other apps. */
 void lw_app_raise(void);
 void lw_app_minimize(void);

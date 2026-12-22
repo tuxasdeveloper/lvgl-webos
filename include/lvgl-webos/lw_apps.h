@@ -28,6 +28,9 @@ const lw_app_info_t *lw_apps_get(size_t index);
 const lw_app_info_t *lw_apps_find(const char *id);
 
 void lw_apps_launch(const char *id);
+/* Calls launched once the application manager has launched the app, or
+ * brought it back if it was running. */
+void lw_apps_launch_then(const char *id, void (*launched)(void *user), void *user);
 void lw_apps_remove(const char *id);
 
 #ifdef __cplusplus
