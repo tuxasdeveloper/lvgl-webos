@@ -119,21 +119,36 @@ driver, since only then does it build its EGL context code.
 * Frames are drawn with OpenGL ES when LVGL has its OpenGL ES renderer and EGL
   works on the window: LVGL draws into a texture, which each frame puts on the
   window's EGL surface. LVGL opens `libEGL` and `libGLESv2` at run time.
-* Otherwise, or with `LW_RENDERER=software` in the environment, LVGL draws in
-  software into a buffer of a few lines, and frames go to the compositor through
-  `wl_shm`. The app's log says which: `lvgl-webos: drawing with OpenGL ES` or
-  `... software`.
+* Otherwise, or when it is asked for, LVGL draws in software into a buffer of a
+  few lines, and frames go to the compositor through `wl_shm`. The app's log says
+  which: `lvgl-webos: drawing with OpenGL ES` or `... software`.
 * The mouse pointer is an empty surface with the hotspot 255, 255, for which the
   compositor draws its own arrow. A cursor surface with a picture could be taken
   for a window.
 * The compositor and the Wayland packages need no changes.
+
+## Choosing software rendering
+
+`/etc/lvgl-webos.conf` sets it for all apps or for one. An app reads it when it
+starts, so close and launch the app after a change:
+
+```ini
+[renderer]
+default=opengles
+com.webos.app.home=software
+```
+
+In an image, `WEBOS_LVGL_RENDERER = "software"` in `webos-local.conf` sets the
+default. `LW_RENDERER=software` or `LW_RENDERER=opengles` in the environment goes
+before the file. OpenGL ES still falls back to software where EGL does not work.
 
 ## Saving memory
 
 * OpenGL ES costs memory, part of which the driver allocates on the GPU, where
   the process's Pss does not show it. For the home screen on a Raspberry Pi 5,
   Pss and `drm-total-memory` of `/proc/PID/fdinfo` together are 36 to 44 MB while
-  it shows and 26 MB while it is hidden. `LW_RENDERER=software` saves most of it.
+  it shows and 26 MB while it is hidden. With software
+  rendering it is 7 MB.
 * With OpenGL ES the decoded images are not cached, since each has a texture. A
   hidden window gives up its EGL surface and all textures, and draws them again
   when it shows. Four seconds after the last frame the shader compiler and the

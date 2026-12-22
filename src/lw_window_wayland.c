@@ -5,7 +5,7 @@
  * - OpenGL ES, when LVGL is built with its OpenGL ES renderer and EGL works:
  *   LVGL draws into a texture on an EGL context of the window, and each frame
  *   puts the texture on the window's EGL surface.
- * - Software, otherwise, or with LW_RENDERER=software: LVGL draws into a buffer
+ * - Software, otherwise, or when CONFIG_FILE asks for it: LVGL draws into a buffer
  *   of a few lines, which is copied to a wl_shm buffer that the compositor
  *   takes. Between frames there is at most one screen-sized buffer. Another
  *   exists only while the compositor is still reading the last one and
@@ -47,6 +47,7 @@
 
 #define BUFFERS 3
 #define IDLE_MS 500
+#define CONFIG_FILE "/etc/lvgl-webos.conf"
 #define GL_TRIM_MS 4000
 
 typedef struct {
@@ -421,12 +422,30 @@ static bool egl_restore(void)
 }
 #endif
 
-/* OpenGL ES if it can, software if not. */
-static const char *start_rendering(lv_display_t *created)
-{
 #if LW_GL
-    const char *wanted = getenv("LW_RENDERER");
-    if (!(wanted && !strcmp(wanted, "software")) && egl_start(created))
+/* What LW_RENDERER says, else CONFIG_FILE for this app, else for all apps. */
+static bool software_wanted(const char *app_id)
+{
+    char *renderer = g_strdup(getenv("LW_RENDERER"));
+    GKeyFile *file = g_key_file_new();
+    if (!renderer && g_key_file_load_from_file(file, CONFIG_FILE, G_KEY_FILE_NONE, NULL)) {
+        renderer = g_key_file_get_string(file, "renderer", app_id, NULL);
+        if (!renderer)
+            renderer = g_key_file_get_string(file, "renderer", "default", NULL);
+    }
+    bool software = renderer && !strcmp(g_strstrip(renderer), "software");
+    g_key_file_free(file);
+    g_free(renderer);
+    return software;
+}
+#endif
+
+/* OpenGL ES if it can and may, software if not. */
+static const char *start_rendering(lv_display_t *created, const char *app_id)
+{
+    (void)app_id;
+#if LW_GL
+    if (!software_wanted(app_id) && egl_start(created))
         return "OpenGL ES";
     disable_gl_draw_unit();
 #endif
@@ -946,7 +965,7 @@ lv_display_t *lw_window_create(const lw_app_config_t *config, const char *app_id
             return NULL;
 
     /* The surface has its role and properties; EGL can take it now. */
-    fprintf(stderr, "lvgl-webos: drawing with %s\n", start_rendering(created));
+    fprintf(stderr, "lvgl-webos: drawing with %s\n", start_rendering(created, app_id));
     return display;
 }
 
