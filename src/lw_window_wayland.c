@@ -51,6 +51,7 @@ static struct wl_webos_shell *webos_shell;
 static struct wl_surface *surface;
 static struct wl_webos_shell_surface *webos_surface;
 static bool configured;
+static bool hidden; /* unmapped: there is nothing to draw for */
 static lv_display_t *display;
 static int32_t width, height, stride;
 
@@ -178,6 +179,11 @@ static void end_frame(void)
 
 static void flush(lv_display_t *disp, const lv_area_t *area, uint8_t *pixels)
 {
+    /* A buffer attached now would map the window again. */
+    if (hidden) {
+        lv_display_flush_ready(disp);
+        return;
+    }
     if (!back)
         back = begin_frame();
     if (back) {
@@ -216,7 +222,7 @@ static void on_idle(lv_timer_t *timer)
 static void on_refresh_start(lv_event_t *e)
 {
     (void)e;
-    if (!front)
+    if (!front && !hidden)
         lv_obj_invalidate(lv_display_get_screen_active(display));
 }
 
@@ -621,7 +627,7 @@ static void on_position(void *data, struct wl_webos_shell_surface *s, int32_t x,
 static void on_close(void *data, struct wl_webos_shell_surface *s)
 {
     (void)data; (void)s;
-    lw_app_quit();
+    lw_app_window_closed();
 }
 static void on_exposed(void *data, struct wl_webos_shell_surface *s, struct wl_array *r)
 {
@@ -668,7 +674,7 @@ static void on_toplevel_configure(void *data, struct xdg_toplevel *t, int32_t w,
 static void on_toplevel_close(void *data, struct xdg_toplevel *t)
 {
     (void)data; (void)t;
-    lw_app_quit();
+    lw_app_window_closed();
 }
 static const struct xdg_toplevel_listener toplevel_listener = {
     .configure = on_toplevel_configure,
@@ -738,6 +744,32 @@ lv_display_t *lw_window_create(const lw_app_config_t *config, const char *app_id
         if (wl_display_roundtrip(wl) < 0)
             return NULL;
     return display;
+}
+
+/* As WebAppMgr hides a keepAlive web app: without a buffer the surface is
+ * unmapped, and luna-surfacemanager keeps its item, hidden, until it is mapped
+ * again. LVGL frames are dropped meanwhile. */
+void lw_window_hide(void)
+{
+    if (hidden || !surface)
+        return;
+    hidden = true;
+    wl_surface_attach(surface, NULL, 0, 0);
+    wl_surface_commit(surface);
+    wl_display_flush(wl);
+}
+
+/* The compositor has nothing of the window left: the next frame draws all of
+ * it, and attaching that maps the window. */
+void lw_window_show(void)
+{
+    if (!hidden)
+        return;
+    hidden = false;
+    lv_obj_invalidate(lv_display_get_layer_bottom(display));
+    lv_obj_invalidate(lv_display_get_screen_active(display));
+    lv_obj_invalidate(lv_display_get_layer_top(display));
+    lv_obj_invalidate(lv_display_get_layer_sys(display));
 }
 
 void lw_app_raise(void)

@@ -100,8 +100,9 @@ not list an app whose `appinfo.json` has no icon.
 |---|---|
 | The application manager starts the app | Takes the app ID, bus name and display from `APP_ID`, `LS2_NAME` and `DISPLAY_ID`, and calls `registerApp` |
 | The display has no output | Waits for it in `lw_app_init()`, before it creates anything |
-| The app is launched again | Raises the window and calls `on_relaunch` |
-| `close` from the application manager or the compositor, or `SIGTERM` | Leaves `lw_app_run()`, so that `main()` returns |
+| The app is launched again | Shows the window if it was hidden, raises it and calls `on_relaunch` |
+| The compositor closes the window, as it does to the home screen when another app comes up | With `keep_alive`: hides the window and keeps running, as WebAppMgr does for a keepAlive web app. Without it: leaves `lw_app_run()` |
+| `close` from the application manager, or `SIGTERM` | Leaves `lw_app_run()`, so that `main()` returns |
 | Nothing happens | Sleeps until the next LVGL timer or event |
 
 ## Wayland

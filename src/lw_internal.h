@@ -14,6 +14,12 @@ lv_display_t *lw_window_create(const lw_app_config_t *config, const char *app_id
                                int32_t w, int32_t h, lv_group_t *group);
 /* To be called before the main loop sleeps. */
 void lw_window_sync(void);
+/* Unmaps the window, and maps it again with a new frame. */
+void lw_window_hide(void);
+void lw_window_show(void);
+
+/* The compositor asked to close the window. */
+void lw_app_window_closed(void);
 
 bool lw_app_quitting(void);
 

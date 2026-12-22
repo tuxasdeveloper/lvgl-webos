@@ -14,6 +14,12 @@ typedef struct {
     const char *id;          /* used when SAM did not set APP_ID */
     const char *title;
     const char *window_type; /* NULL: _WEBOS_WINDOW_TYPE_CARD */
+    /* Like a keepAlive web app: when the compositor closes the window, as it
+     * does to the home screen when another app comes up, the window is hidden
+     * and the app keeps running. It shows again when the app is relaunched.
+     * SIGTERM, which the application manager sends to close the app, still
+     * quits. */
+    bool keep_alive;
     void (*on_relaunch)(void *user);
     void *user;
 } lw_app_config_t;

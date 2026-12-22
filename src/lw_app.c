@@ -35,6 +35,7 @@ static void on_lifecycle(const char *json, void *unused)
     if (strstr(json, "\"relaunch\"")) {
         if (!ready)
             return;
+        lw_window_show();
         lw_app_raise();
         if (app_config.on_relaunch)
             app_config.on_relaunch(app_config.user);
@@ -105,6 +106,14 @@ void lw_app_run(void)
         while (!quitting && g_main_context_iteration(NULL, FALSE))
             ;
     }
+}
+
+void lw_app_window_closed(void)
+{
+    if (app_config.keep_alive)
+        lw_window_hide();
+    else
+        lw_app_quit();
 }
 
 void lw_app_quit(void) { quitting = true; }

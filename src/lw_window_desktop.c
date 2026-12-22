@@ -32,5 +32,7 @@ lv_display_t *lw_window_create(const lw_app_config_t *config, const char *app_id
 }
 
 void lw_window_sync(void) {}
+void lw_window_hide(void) {}
+void lw_window_show(void) {}
 void lw_app_raise(void) {}
 void lw_app_minimize(void) {}
