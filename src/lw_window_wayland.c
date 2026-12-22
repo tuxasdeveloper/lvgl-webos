@@ -36,6 +36,7 @@
 #if LV_USE_DRAW_OPENGLES && LV_USE_EGL
 #define LW_GL 1
 #include <wayland-egl.h>
+#include <lvgl_private/core/lv_refr_private.h>
 #include <lvgl_private/core/lv_global.h>
 #include <lvgl_private/draw/lv_draw_private.h>
 #include <lvgl_private/drivers/opengles/lv_opengles_egl_private.h>
@@ -46,6 +47,7 @@
 
 #define BUFFERS 3
 #define IDLE_MS 500
+#define GL_TRIM_MS 4000
 
 typedef struct {
     struct wl_buffer *wl;
@@ -259,6 +261,7 @@ static void shm_start(lv_display_t *created)
 static struct wl_egl_window *egl_window;
 static lv_opengles_egl_t *egl;
 static lv_opengles_texture_t texture;
+static lv_timer_t *trim_timer;
 
 static void *egl_create_window(void *data, const lv_egl_native_window_properties_t *props)
 {
@@ -294,6 +297,8 @@ static void egl_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *pixels
     if (lv_display_flush_is_last(disp) && !hidden) {
         lv_opengles_texture_render_display(&texture, disp);
         lv_opengles_egl_update(egl);
+        lv_timer_reset(trim_timer);
+        lv_timer_resume(trim_timer);
     }
     lv_display_flush_ready(disp);
 }
@@ -313,6 +318,41 @@ static void disable_gl_draw_unit(void)
             unit->evaluate_cb = NULL;
             unit->dispatch_cb = idle_dispatch;
         }
+}
+
+/* Draws a small texture into another and deletes both. The driver holds on to
+ * the last texture and target it drew with until it draws with others. */
+static void egl_drop_last(void)
+{
+    const lv_area_t area = { 0, 0, 15, 15 };
+    GLuint small[2], framebuffer;
+    glGenTextures(2, small);
+    for (int i = 0; i < 2; i++) {
+        glBindTexture(GL_TEXTURE_2D, small[i]);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 16, 16, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    }
+    glGenFramebuffers(1, &framebuffer);
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, small[0], 0);
+    lv_opengles_viewport(0, 0, 16, 16);
+    lv_opengles_render_texture(small[1], &area, LV_OPA_COVER, 16, 16, &area, false, false);
+    glFinish();
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glDeleteFramebuffers(1, &framebuffer);
+    glDeleteTextures(2, small);
+}
+
+/* Some time after the last frame, or after the window was hidden. Mesa keeps
+ * deleted buffers for reuse, and frees those older than two seconds only when it
+ * deletes another, which an idle app never does. The shaders are compiled by
+ * now; the compiler comes back by itself if one more is needed. */
+static void on_trim(lv_timer_t *timer)
+{
+    lv_timer_pause(timer);
+    glReleaseShaderCompiler();
+    egl_drop_last();
+    malloc_trim(0);
 }
 
 static bool egl_start(lv_display_t *created)
@@ -337,7 +377,47 @@ static bool egl_start(lv_display_t *created)
         return false;
     }
     lv_display_set_flush_cb(created, egl_flush);
+    /* An image is drawn from its texture. The decoded pixels are only needed to
+     * make that, so they are not kept as well. */
+    lv_image_cache_resize(0, true);
+    trim_timer = lv_timer_create(on_trim, GL_TRIM_MS, NULL);
+    lv_timer_pause(trim_timer);
     return true;
+}
+
+/* A hidden window keeps the context with its shaders, but none of the memory
+ * that grows with the screen: the buffers of the EGL surface, the texture LVGL
+ * draws into and those of the images. */
+static void egl_release(void)
+{
+    lv_image_cache_drop(NULL);
+    glDeleteTextures(1, &texture.texture_id);
+    texture.texture_id = 0;
+    eglMakeCurrent(egl->egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE, egl->egl_context);
+    eglDestroySurface(egl->egl_display, egl->egl_surface);
+    egl->egl_surface = EGL_NO_SURFACE;
+    egl_destroy_window(NULL, NULL);
+    egl->native_window = 0;
+    /* Mesa forgets a destroyed surface when a context is made current. */
+    eglMakeCurrent(egl->egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+    eglMakeCurrent(egl->egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE, egl->egl_context);
+    egl_drop_last();
+    lv_timer_reset(trim_timer);
+    lv_timer_resume(trim_timer);
+}
+
+static bool egl_restore(void)
+{
+    egl->native_window = (EGLNativeWindowType)egl_create_window(NULL, NULL);
+    if (!egl->native_window)
+        return false;
+    egl->egl_surface = eglCreateWindowSurface(egl->egl_display, egl->egl_config,
+                                              egl->native_window, NULL);
+    if (egl->egl_surface == EGL_NO_SURFACE ||
+        !eglMakeCurrent(egl->egl_display, egl->egl_surface, egl->egl_surface, egl->egl_context))
+        return false;
+    eglSwapInterval(egl->egl_display, 0);
+    return lv_opengles_texture_reshape(&texture, display, width, height) == LV_RESULT_OK;
 }
 #endif
 
@@ -880,6 +960,14 @@ void lw_window_hide(void)
     hidden = true;
     wl_surface_attach(surface, NULL, 0, 0);
     wl_surface_commit(surface);
+#if LW_GL
+    if (egl) {
+        /* Nothing may draw until the window shows again. */
+        lv_inv_area(display, NULL);
+        lv_display_enable_invalidation(display, false);
+        egl_release();
+    }
+#endif
     wl_display_flush(wl);
 }
 
@@ -889,6 +977,16 @@ void lw_window_show(void)
 {
     if (!hidden)
         return;
+#if LW_GL
+    if (egl) {
+        lv_display_enable_invalidation(display, true);
+        if (!egl_restore()) {
+            fprintf(stderr, "lvgl-webos: the window has no EGL surface\n");
+            lw_app_quit();
+            return;
+        }
+    }
+#endif
     hidden = false;
     lv_obj_invalidate(lv_display_get_layer_bottom(display));
     lv_obj_invalidate(lv_display_get_screen_active(display));
@@ -986,11 +1084,21 @@ static void on_global_remove(void *data, struct wl_registry *r, uint32_t name)
 }
 static const struct wl_registry_listener registry_listener = { on_global, on_global_remove };
 
+/* Not wl_display_dispatch(): that waits until there is an event for the default
+ * queue, but what arrived may be for the queue Mesa has on this connection. */
+static bool read_events(void)
+{
+    while (wl_display_prepare_read(wl) < 0)
+        if (wl_display_dispatch_pending(wl) < 0)
+            return false;
+    return wl_display_read_events(wl) >= 0 && wl_display_dispatch_pending(wl) >= 0;
+}
+
 static gboolean on_readable(gint fd, GIOCondition condition, gpointer data)
 {
     (void)fd; (void)data;
     if (((condition & (G_IO_HUP | G_IO_ERR)) && !(condition & G_IO_IN)) ||
-        wl_display_dispatch(wl) < 0) {
+        !read_events()) {
         fprintf(stderr, "lvgl-webos: the compositor has gone\n");
         lw_app_quit();
         return G_SOURCE_REMOVE;

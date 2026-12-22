@@ -130,10 +130,14 @@ driver, since only then does it build its EGL context code.
 
 ## Saving memory
 
-* OpenGL ES costs memory: the home screen's Pss was 35 MB with it against 7 MB
-  in software (QEMU, with virgl), for the GL driver, the texture and the EGL
-  surface's buffers. `LW_RENDERER=software` saves that for an app that does not
-  need the speed.
+* OpenGL ES costs memory, part of which the driver allocates on the GPU, where
+  the process's Pss does not show it. For the home screen on a Raspberry Pi 5,
+  Pss and `drm-total-memory` of `/proc/PID/fdinfo` together are 36 to 44 MB while
+  it shows and 26 MB while it is hidden. `LW_RENDERER=software` saves most of it.
+* With OpenGL ES the decoded images are not cached, since each has a texture. A
+  hidden window gives up its EGL surface and all textures, and draws them again
+  when it shows. Four seconds after the last frame the shader compiler and the
+  buffers Mesa keeps for reuse are freed.
 * In software, while nothing changes, the app keeps one screen-sized buffer, and
   only because the compositor still holds it. Anything that redraws all the time, such
   as a blinking cursor or an endless animation, keeps a second one.
